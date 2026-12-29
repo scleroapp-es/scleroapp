@@ -56,6 +56,10 @@ export default function Tension() {
   const [mostrarForm, setMostrarForm] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [form, setForm] = useState(FORM_VACIO);
+  const [filtros, setFiltros] = useState({ anio: '', mes: '', dia: '', momento: '' });
+  const [orden, setOrden] = useState('recientes');
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
+
 
   async function cargarRegistros() {
     try {
@@ -94,6 +98,41 @@ export default function Tension() {
     await deleteDoc(doc(db, 'tension', id));
     cargarRegistros();
   }
+
+
+  const anios = [...new Set(registros.map(r => (r.fecha || '').slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  const meses = [...new Set(registros.map(r => (r.fecha || '').slice(5, 7)).filter(Boolean))].sort();
+  const dias = [...new Set(registros.map(r => (r.fecha || '').slice(8, 10)).filter(Boolean))].sort();
+  const filtrosActivos = Object.values(filtros).some(Boolean);
+  const registrosFiltrados = registros.filter(r => {
+    const fecha = r.fecha || '';
+    return (!filtros.anio || fecha.slice(0, 4) === filtros.anio)
+      && (!filtros.mes || fecha.slice(5, 7) === filtros.mes)
+      && (!filtros.dia || fecha.slice(8, 10) === filtros.dia)
+      && (!filtros.momento || r.momento === filtros.momento);
+  }).sort((a, b) => {
+    if (orden === 'antiguos') return (a.fecha || '').localeCompare(b.fecha || '') || (a.hora || '').localeCompare(b.hora || '');
+    if (orden === 'sistolicaAlta') return (Number(b.sistolica) || 0) - (Number(a.sistolica) || 0);
+    if (orden === 'sistolicaBaja') return (Number(a.sistolica) || 0) - (Number(b.sistolica) || 0);
+    if (orden === 'diastolicaAlta') return (Number(b.diastolica) || 0) - (Number(a.diastolica) || 0);
+    if (orden === 'diastolicaBaja') return (Number(a.diastolica) || 0) - (Number(b.diastolica) || 0);
+    return (b.fecha || '').localeCompare(a.fecha || '') || (b.hora || '').localeCompare(a.hora || '');
+  });
+  const gruposPorFecha = registrosFiltrados.reduce((grupos, registro) => {
+    const fecha = registro.fecha || 'Fecha no disponible';
+    if (!grupos[fecha]) grupos[fecha] = [];
+    grupos[fecha].push(registro);
+    return grupos;
+  }, {});
+  const fechasAgrupadas = Object.keys(gruposPorFecha).sort((a, b) => {
+    if (orden === 'antiguos') return a.localeCompare(b);
+    if (orden === 'sistolicaAlta') return Math.max(...gruposPorFecha[b].map(r => Number(r.sistolica) || 0)) - Math.max(...gruposPorFecha[a].map(r => Number(r.sistolica) || 0));
+    if (orden === 'sistolicaBaja') return Math.min(...gruposPorFecha[a].map(r => Number(r.sistolica) || 0)) - Math.min(...gruposPorFecha[b].map(r => Number(r.sistolica) || 0));
+    if (orden === 'diastolicaAlta') return Math.max(...gruposPorFecha[b].map(r => Number(r.diastolica) || 0)) - Math.max(...gruposPorFecha[a].map(r => Number(r.diastolica) || 0));
+    if (orden === 'diastolicaBaja') return Math.min(...gruposPorFecha[a].map(r => Number(r.diastolica) || 0)) - Math.min(...gruposPorFecha[b].map(r => Number(r.diastolica) || 0));
+    return b.localeCompare(a);
+  });
+  const estiloFiltro = { width: '100%', minWidth: 0, padding: '10px 9px', border: '1px solid var(--slate-200)', borderRadius: 8, background: 'white', color: 'var(--slate-700)', fontSize: 12 };
 
   return (
     <div style={{ paddingBottom: 100 }}>
@@ -160,39 +199,106 @@ export default function Tension() {
           </form>
         )}
 
-        <p className="section-header">Historial</p>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <p className="section-header">Historial ({registros.length})</p>
+          <button type="button" onClick={() => setMostrarFiltros(v => !v)}
+            style={{ border: '1px solid var(--teal-100)', background: 'var(--teal-50)', color: 'var(--teal-700)', borderRadius: 8, padding: '7px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600 }}>
+            {mostrarFiltros ? 'Ocultar filtros' : 'Filtrar / ordenar'}
+          </button>
+        </div>
+        {mostrarFiltros && (
+          <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--slate-700)' }}>Filtrar historial</p>
+              {filtrosActivos && (
+                <button type="button" onClick={() => setFiltros({ anio: '', mes: '', dia: '', momento: '' })}
+                  style={{ border: 'none', background: 'none', color: 'var(--teal-600)', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                  Limpiar filtros
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+              <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Año
+                <select aria-label="Filtrar por año" value={filtros.anio} onChange={e => setFiltros(f => ({ ...f, anio: e.target.value }))} style={estiloFiltro}>
+                  <option value="">Todos</option>
+                  {anios.map(v => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </label>
+              <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Mes
+                <select aria-label="Filtrar por mes" value={filtros.mes} onChange={e => setFiltros(f => ({ ...f, mes: e.target.value }))} style={estiloFiltro}>
+                  <option value="">Todos</option>
+                  {meses.map(v => <option key={v} value={v}>{new Date(2000, Number(v) - 1, 1).toLocaleDateString('es-ES', { month: 'long' })}</option>)}
+                </select>
+              </label>
+              <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Día
+                <select aria-label="Filtrar por día" value={filtros.dia} onChange={e => setFiltros(f => ({ ...f, dia: e.target.value }))} style={estiloFiltro}>
+                  <option value="">Todos</option>
+                  {dias.map(v => <option key={v} value={v}>{Number(v)}</option>)}
+                </select>
+              </label>
+            </div>
+            <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Momento del día
+              <select aria-label="Filtrar por momento del día" value={filtros.momento} onChange={e => setFiltros(f => ({ ...f, momento: e.target.value }))} style={estiloFiltro}>
+                <option value="">Todos</option>
+                {MOMENTOS.map(v => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Ordenar registros
+              <select aria-label="Ordenar registros" value={orden} onChange={e => setOrden(e.target.value)} style={estiloFiltro}>
+                <option value="recientes">Más recientes primero</option>
+                <option value="antiguos">Más antiguos primero</option>
+                <option value="sistolicaAlta">Sistólica más alta</option>
+                <option value="sistolicaBaja">Sistólica más baja</option>
+                <option value="diastolicaAlta">Diastólica más alta</option>
+                <option value="diastolicaBaja">Diastólica más baja</option>
+              </select>
+            </label>
+            <p aria-live="polite" style={{ fontSize: 11, color: 'var(--slate-500)' }}>{registrosFiltrados.length} de {registros.length} registros</p>
+          </div>
+        )}
         {loading && <p style={{ color: 'var(--slate-400)', fontSize: 14, textAlign: 'center', padding: 20 }}>Cargando...</p>}
         {!loading && registros.length === 0 && (
           <div style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--slate-400)' }}>
             <p style={{ fontSize: 15 }}>Sin registros todavía</p>
           </div>
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {registros.map(r => {
-            const cls = clasificar(r.sistolica, r.diastolica);
-            return (
-              <div key={r.id} className="card" style={{ padding: '13px 16px', display: 'flex', alignItems: 'center', gap: 12, borderLeft: `3px solid ${cls.color}` }}>
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                    <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--slate-800)' }}>{r.sistolica}/{r.diastolica}</span>
-                    <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>mmHg</span>
-                    {r.frecuencia_cardiaca && <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>· FC {r.frecuencia_cardiaca}</span>}
+        {!loading && registros.length > 0 && registrosFiltrados.length === 0 && (
+          <p style={{ textAlign: 'center', padding: 16, color: 'var(--slate-400)', fontSize: 13 }}>No hay tomas que coincidan con esos filtros.</p>
+        )}
+        {!loading && fechasAgrupadas.map(fecha => (
+          <div key={fecha} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 2px' }}>
+              <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-700)' }}>{fecha}</p>
+              <span style={{ fontSize: 11, color: 'var(--slate-400)' }}>{gruposPorFecha[fecha].length} {gruposPorFecha[fecha].length === 1 ? 'toma' : 'tomas'}</span>
+            </div>
+            {gruposPorFecha[fecha].map(r => {
+              const cls = clasificar(r.sistolica, r.diastolica);
+              return (
+                <div key={r.id} className="card" style={{ padding: '13px 16px', display: 'flex', alignItems: 'center', gap: 12, borderLeft: `3px solid ${cls.color}` }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                      <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--slate-800)' }}>{r.sistolica}/{r.diastolica}</span>
+                      <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>mmHg</span>
+                      {r.frecuencia_cardiaca && <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>· FC {r.frecuencia_cardiaca}</span>}
+                    </div>
+                    <p style={{ fontSize: 12, color: 'var(--slate-400)', marginTop: 3 }}>
+                      {r.hora}{r.momento ? ` · ${r.momento}` : ''}{r.lugar ? ` · ${r.lugar}` : ''}
+                    </p>
+                    {r.notas && <p style={{ fontSize: 12, color: 'var(--slate-600)', marginTop: 4, fontStyle: 'italic' }}>{r.notas}</p>}
                   </div>
-                  <p style={{ fontSize: 12, color: 'var(--slate-400)', marginTop: 3 }}>
-                    {r.fecha} · {r.hora}{r.momento ? ` · ${r.momento}` : ''}{r.lugar ? ` · ${r.lugar}` : ''}
-                  </p>
-                  {r.notas && <p style={{ fontSize: 12, color: 'var(--slate-600)', marginTop: 4, fontStyle: 'italic' }}>{r.notas}</p>}
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 10, background: cls.color + '20', color: cls.color, border: `1px solid ${cls.color}40` }}>{cls.label}</span>
+                    <button onClick={() => eliminar(r.id)} style={{ background: 'none', border: 'none', color: 'var(--slate-300)', cursor: 'pointer', padding: 4 }}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 10, background: cls.color + '20', color: cls.color, border: `1px solid ${cls.color}40` }}>{cls.label}</span>
-                  <button onClick={() => eliminar(r.id)} style={{ background: 'none', border: 'none', color: 'var(--slate-300)', cursor: 'pointer', padding: 4 }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        ))}
+
       </div>
     </div>
   );
