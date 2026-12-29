@@ -49,6 +49,116 @@ function LeyendaRangos() {
 const MOMENTOS = ['Mañana', 'Tarde', 'Noche'];
 const FORM_VACIO = { sistolica: '', diastolica: '', frecuencia_cardiaca: '', momento: '', lugar: '', notas: '' };
 
+function media(valores) {
+  const validos = valores.map(Number).filter(Number.isFinite);
+  return validos.length ? Math.round(validos.reduce((s, v) => s + v, 0) / validos.length) : null;
+}
+
+function resumirRegistros(lista) {
+  const sistolicas = lista.map(r => Number(r.sistolica)).filter(Number.isFinite);
+  const diastolicas = lista.map(r => Number(r.diastolica)).filter(Number.isFinite);
+  const pulsos = lista.map(r => Number(r.frecuencia_cardiaca)).filter(v => Number.isFinite(v) && v > 0);
+  return {
+    total: lista.length,
+    sistolicaMedia: media(sistolicas),
+    diastolicaMedia: media(diastolicas),
+    pulsoMedio: media(pulsos),
+    sistolicaMax: sistolicas.length ? Math.max(...sistolicas) : null,
+    sistolicaMin: sistolicas.length ? Math.min(...sistolicas) : null,
+    diastolicaMax: diastolicas.length ? Math.max(...diastolicas) : null,
+    diastolicaMin: diastolicas.length ? Math.min(...diastolicas) : null,
+  };
+}
+
+function GraficaTension({ registros }) {
+  const porDia = registros.reduce((acc, r) => {
+    if (!r.fecha) return acc;
+    if (!acc[r.fecha]) acc[r.fecha] = { sistolicas: [], diastolicas: [] };
+    const s = Number(r.sistolica);
+    const d = Number(r.diastolica);
+    if (Number.isFinite(s)) acc[r.fecha].sistolicas.push(s);
+    if (Number.isFinite(d)) acc[r.fecha].diastolicas.push(d);
+    return acc;
+  }, {});
+  const puntos = Object.keys(porDia).sort().map(fecha => ({
+    fecha,
+    sistolica: media(porDia[fecha].sistolicas),
+    diastolica: media(porDia[fecha].diastolicas),
+  })).filter(p => p.sistolica !== null && p.diastolica !== null);
+  if (!puntos.length) return null;
+
+  const valores = puntos.flatMap(p => [p.sistolica, p.diastolica]);
+  const minimo = Math.max(0, Math.floor((Math.min(...valores) - 10) / 10) * 10);
+  const maximo = Math.ceil((Math.max(...valores) + 10) / 10) * 10;
+  const rango = Math.max(10, maximo - minimo);
+  const x = i => puntos.length === 1 ? 320 : 42 + (i * 556) / (puntos.length - 1);
+  const y = v => 178 - ((v - minimo) / rango) * 145;
+  const linea = campo => puntos.map((p, i) => `${x(i)},${y(p[campo])}`).join(' ');
+  const etiquetas = puntos.length <= 6 ? puntos.map((p, i) => i) : [0, Math.round((puntos.length - 1) / 2), puntos.length - 1];
+
+  return (
+    <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-700)' }}>Evolución diaria</p>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 11, color: 'var(--slate-500)' }}>
+        <span><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: '#0d9488', marginRight: 5 }} />Sistólica media</span>
+        <span><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: '#f59e0b', marginRight: 5 }} />Diastólica media</span>
+      </div>
+      <svg viewBox="0 0 640 215" role="img" aria-label="Gráfica de medias diarias de tensión arterial" style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+        {[0, 1, 2, 3].map(i => {
+          const valor = minimo + (rango * i) / 3;
+          const yy = y(valor);
+          return <g key={i}>
+            <line x1="38" y1={yy} x2="602" y2={yy} stroke="#e2e8f0" strokeDasharray="4 4" />
+            <text x="30" y={yy + 4} textAnchor="end" fontSize="10" fill="#94a3b8">{Math.round(valor)}</text>
+          </g>;
+        })}
+        <polyline points={linea('sistolica')} fill="none" stroke="#0d9488" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline points={linea('diastolica')} fill="none" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        {puntos.map((p, i) => <g key={p.fecha}>
+          <circle cx={x(i)} cy={y(p.sistolica)} r="3.5" fill="#0d9488" />
+          <circle cx={x(i)} cy={y(p.diastolica)} r="3.5" fill="#f59e0b" />
+        </g>)}
+        {etiquetas.map(i => <text key={puntos[i].fecha} x={x(i)} y="202" textAnchor="middle" fontSize="10" fill="#94a3b8">{puntos[i].fecha.slice(5).replace('-', '/')}</text>)}
+      </svg>
+      <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Cada punto representa la media de las tomas de ese día. Valores en mmHg.</p>
+    </div>
+  );
+}
+
+function TarjetaResumen({ titulo, resumen }) {
+  const dato = (valor, unidad = 'mmHg') => valor === null ? '—' : `${valor} ${unidad}`;
+  return (
+    <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-700)' }}>{titulo}</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+        <div>
+          <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Media sistólica</p>
+          <p style={{ fontSize: 21, fontWeight: 700, color: 'var(--slate-800)' }}>{dato(resumen.sistolicaMedia)}</p>
+        </div>
+        <div>
+          <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Media diastólica</p>
+          <p style={{ fontSize: 21, fontWeight: 700, color: 'var(--slate-800)' }}>{dato(resumen.diastolicaMedia)}</p>
+        </div>
+        <div>
+          <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Pulso medio</p>
+          <p style={{ fontSize: 17, fontWeight: 600, color: 'var(--slate-700)' }}>{dato(resumen.pulsoMedio, 'lpm')}</p>
+        </div>
+        <div>
+          <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Tomas incluidas</p>
+          <p style={{ fontSize: 17, fontWeight: 600, color: 'var(--slate-700)' }}>{resumen.total}</p>
+        </div>
+      </div>
+      <div style={{ borderTop: '1px solid var(--slate-100)', paddingTop: 9 }}>
+        <p style={{ fontSize: 11, color: 'var(--slate-500)', lineHeight: 1.7 }}>
+          Sistólica: mín. {dato(resumen.sistolicaMin)} · máx. {dato(resumen.sistolicaMax)}<br />
+          Diastólica: mín. {dato(resumen.diastolicaMin)} · máx. {dato(resumen.diastolicaMax)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+
 export default function Tension() {
   const { user } = useAuth();
   const [registros, setRegistros] = useState([]);
@@ -132,6 +242,13 @@ export default function Tension() {
     if (orden === 'diastolicaBaja') return Math.min(...gruposPorFecha[a].map(r => Number(r.diastolica) || 0)) - Math.min(...gruposPorFecha[b].map(r => Number(r.diastolica) || 0));
     return b.localeCompare(a);
   });
+
+  const resumenFiltrado = resumirRegistros(registrosFiltrados);
+  const mesesConDatos = [...new Set(registros.map(r => (r.fecha || '').slice(0, 7)).filter(v => /^\\d{4}-\\d{2}$/.test(v)))].sort((a, b) => b.localeCompare(a));
+  const resumenMesActual = mesesConDatos[0] ? resumirRegistros(registros.filter(r => (r.fecha || '').slice(0, 7) === mesesConDatos[0])) : null;
+  const resumenMesAnterior = mesesConDatos[1] ? resumirRegistros(registros.filter(r => (r.fecha || '').slice(0, 7) === mesesConDatos[1])) : null;
+  const nombreMes = valor => valor ? new Date(Number(valor.slice(0, 4)), Number(valor.slice(5, 7)) - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }) : '';
+  const diferencia = (actual, anterior) => actual === null || anterior === null ? '—' : `${actual - anterior > 0 ? '+' : ''}${actual - anterior} mmHg`;
   const estiloFiltro = { width: '100%', minWidth: 0, padding: '10px 9px', border: '1px solid var(--slate-200)', borderRadius: 8, background: 'white', color: 'var(--slate-700)', fontSize: 12 };
 
   return (
@@ -207,6 +324,40 @@ export default function Tension() {
             {mostrarFiltros ? 'Ocultar filtros' : 'Filtrar / ordenar'}
           </button>
         </div>
+
+        {!loading && registrosFiltrados.length > 0 && (
+          <>
+            <TarjetaResumen titulo="Resumen del periodo seleccionado" resumen={resumenFiltrado} />
+            <GraficaTension registros={registrosFiltrados} />
+          </>
+        )}
+        {!loading && resumenMesActual && (
+          <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-700)' }}>Comparativa mensual</p>
+            <p style={{ fontSize: 11, color: 'var(--slate-400)' }}>Último mes con registros frente al mes anterior con datos. Independiente de los filtros del historial.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <p style={{ fontSize: 11, color: 'var(--slate-500)', textTransform: 'capitalize' }}>{nombreMes(mesesConDatos[0])}</p>
+                <p style={{ fontSize: 18, fontWeight: 700, color: 'var(--slate-800)' }}>{resumenMesActual.sistolicaMedia ?? '—'} / {resumenMesActual.diastolicaMedia ?? '—'}</p>
+                <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Media sistólica / diastólica</p>
+              </div>
+              {resumenMesAnterior && (
+                <div>
+                  <p style={{ fontSize: 11, color: 'var(--slate-500)', textTransform: 'capitalize' }}>{nombreMes(mesesConDatos[1])}</p>
+                  <p style={{ fontSize: 18, fontWeight: 700, color: 'var(--slate-800)' }}>{resumenMesAnterior.sistolicaMedia ?? '—'} / {resumenMesAnterior.diastolicaMedia ?? '—'}</p>
+                  <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>Media sistólica / diastólica</p>
+                </div>
+              )}
+            </div>
+            {resumenMesAnterior ? (
+              <div style={{ borderTop: '1px solid var(--slate-100)', paddingTop: 9, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <p style={{ fontSize: 11, color: 'var(--slate-500)' }}>Variación sistólica: <strong>{diferencia(resumenMesActual.sistolicaMedia, resumenMesAnterior.sistolicaMedia)}</strong></p>
+                <p style={{ fontSize: 11, color: 'var(--slate-500)' }}>Variación diastólica: <strong>{diferencia(resumenMesActual.diastolicaMedia, resumenMesAnterior.diastolicaMedia)}</strong></p>
+              </div>
+            ) : <p style={{ fontSize: 11, color: 'var(--slate-400)' }}>Aún no hay otro mes con registros para comparar.</p>}
+            <p style={{ fontSize: 10, color: 'var(--slate-400)' }}>La diferencia es una comparación descriptiva de medias, no una valoración clínica.</p>
+          </div>
+        )}
         {mostrarFiltros && (
           <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
