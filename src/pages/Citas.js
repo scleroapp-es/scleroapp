@@ -188,6 +188,7 @@ export default function Citas() {
   const [editando, setEditando] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [verPasadas, setVerPasadas] = useState(false);
+  const [filtrosPasadas, setFiltrosPasadas] = useState({ anio: '', mes: '', dia: '', especialidad: '', doctor: '', hospital: '' });
   const [form, setForm] = useState(FORM_VACIO);
 
   async function cargar() {
@@ -254,6 +255,25 @@ export default function Citas() {
   const hoy = format(new Date(), 'yyyy-MM-dd');
   const proximas = citas.filter(c => c.fecha >= hoy).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const pasadas = citas.filter(c => c.fecha < hoy).sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+  // Opciones de filtro generadas a partir de las citas del historial.
+  const valoresUnicos = campo => [...new Set(pasadas.map(c => (c[campo] || '').trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  const aniosPasadas = [...new Set(pasadas.map(c => c.fecha?.slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  const mesesPasadas = [...new Set(pasadas.map(c => c.fecha?.slice(5, 7)).filter(Boolean))].sort();
+  const diasPasadas = [...new Set(pasadas.map(c => c.fecha?.slice(8, 10)).filter(Boolean))].sort();
+  const pasadasFiltradas = pasadas.filter(c => {
+    const fecha = c.fecha || '';
+    const coincideTexto = (valor, filtro) => !filtro || (valor || '').trim().toLocaleLowerCase('es') === filtro.toLocaleLowerCase('es');
+    return (!filtrosPasadas.anio || fecha.slice(0, 4) === filtrosPasadas.anio)
+      && (!filtrosPasadas.mes || fecha.slice(5, 7) === filtrosPasadas.mes)
+      && (!filtrosPasadas.dia || fecha.slice(8, 10) === filtrosPasadas.dia)
+      && coincideTexto(c.especialidad, filtrosPasadas.especialidad)
+      && coincideTexto(c.doctor, filtrosPasadas.doctor)
+      && coincideTexto(c.lugar, filtrosPasadas.hospital);
+  });
+  const filtrosActivos = Object.values(filtrosPasadas).some(Boolean);
+  const estiloFiltro = { width: '100%', minWidth: 0, padding: '10px 9px', border: '1px solid var(--slate-200)', borderRadius: 8, background: 'white', color: 'var(--slate-700)', fontSize: 12 };
   const siguiente = proximas[0] || null;
 
   const proximasMedicas = proximas.filter(c => c.tipo_cita !== 'prueba');
@@ -324,7 +344,67 @@ export default function Citas() {
               style={{ background: 'none', border: 'none', textAlign: 'left', padding: '4px 0', fontSize: 13, color: 'var(--teal-500)', cursor: 'pointer', fontWeight: 500 }}>
               {verPasadas ? '▾' : '▸'} Historial de citas pasadas ({pasadas.length})
             </button>
-            {verPasadas && pasadas.map(c => <CitaCard key={c.id} cita={c} onEditar={abrirEditar} onEliminar={eliminar} />)}
+            {verPasadas && (
+              <>
+                <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--slate-700)' }}>Filtrar historial</p>
+                    {filtrosActivos && (
+                      <button type="button" onClick={() => setFiltrosPasadas({ anio: '', mes: '', dia: '', especialidad: '', doctor: '', hospital: '' })}
+                        style={{ border: 'none', background: 'none', color: 'var(--teal-600)', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                        Limpiar filtros
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                    <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Año
+                      <select aria-label="Filtrar por año" value={filtrosPasadas.anio} onChange={e => setFiltrosPasadas(f => ({ ...f, anio: e.target.value }))} style={estiloFiltro}>
+                        <option value="">Todos</option>
+                        {aniosPasadas.map(v => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </label>
+                    <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Mes
+                      <select aria-label="Filtrar por mes" value={filtrosPasadas.mes} onChange={e => setFiltrosPasadas(f => ({ ...f, mes: e.target.value }))} style={estiloFiltro}>
+                        <option value="">Todos</option>
+                        {mesesPasadas.map(v => <option key={v} value={v}>{new Date(2000, Number(v) - 1, 1).toLocaleDateString('es-ES', { month: 'long' })}</option>)}
+                      </select>
+                    </label>
+                    <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Día
+                      <select aria-label="Filtrar por día" value={filtrosPasadas.dia} onChange={e => setFiltrosPasadas(f => ({ ...f, dia: e.target.value }))} style={estiloFiltro}>
+                        <option value="">Todos</option>
+                        {diasPasadas.map(v => <option key={v} value={v}>{Number(v)}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                    <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Especialidad
+                      <select aria-label="Filtrar por especialidad" value={filtrosPasadas.especialidad} onChange={e => setFiltrosPasadas(f => ({ ...f, especialidad: e.target.value }))} style={estiloFiltro}>
+                        <option value="">Todas</option>
+                        {valoresUnicos('especialidad').map(v => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </label>
+                    <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Doctor/a
+                      <select aria-label="Filtrar por doctor" value={filtrosPasadas.doctor} onChange={e => setFiltrosPasadas(f => ({ ...f, doctor: e.target.value }))} style={estiloFiltro}>
+                        <option value="">Todos</option>
+                        {valoresUnicos('doctor').map(v => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <label style={{ fontSize: 10, color: 'var(--slate-500)' }}>Hospital / Centro
+                    <select aria-label="Filtrar por hospital" value={filtrosPasadas.hospital} onChange={e => setFiltrosPasadas(f => ({ ...f, hospital: e.target.value }))} style={estiloFiltro}>
+                      <option value="">Todos</option>
+                      {valoresUnicos('lugar').map(v => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  </label>
+                  <p aria-live="polite" style={{ fontSize: 11, color: 'var(--slate-500)' }}>
+                    {pasadasFiltradas.length} de {pasadas.length} citas
+                  </p>
+                </div>
+                {pasadasFiltradas.length > 0
+                  ? pasadasFiltradas.map(c => <CitaCard key={c.id} cita={c} onEditar={abrirEditar} onEliminar={eliminar} />)
+                  : <p style={{ textAlign: 'center', padding: 16, color: 'var(--slate-400)', fontSize: 13 }}>No hay citas que coincidan con esos filtros.</p>}
+              </>
+            )}
           </>
         )}
 
